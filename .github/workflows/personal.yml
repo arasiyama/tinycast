@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   build:
-    runs-on: macos-26
+    runs-on: xcode-27
     permissions:
       contents: write
     steps:
@@ -39,13 +39,10 @@ jobs:
             exit 1
           fi
 
-      - name: Select Xcode 26
+      - name: Check Xcode
         run: |
-          XCODE_PATH="$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -n1)"
-          if [ -z "$XCODE_PATH" ]; then
-            echo "::error::No Xcode 26.x found on this runner."; exit 1
-          fi
-          echo "DEVELOPER_DIR=$XCODE_PATH/Contents/Developer" >> "$GITHUB_ENV"
+          xcodebuild -version
+          xcodebuild -version | grep -Eq '^Xcode 27(\\.|$)'
 
       - name: Import signing certificate
         env:
@@ -71,22 +68,22 @@ jobs:
         run: |
           set -o pipefail
           if [ "$CHANNEL" = "stable" ]; then
-            xcodebuild -project Tinycast.xcodeproj -scheme Tinycast -configuration Release \
+            xcodebuild -quiet -project Tinycast.xcodeproj -scheme Tinycast -configuration Release \
               -derivedDataPath "$RUNNER_TEMP/DerivedData" \
               ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
               CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="Tinycast Self-Signed" \
               OTHER_CODE_SIGN_FLAGS="--timestamp=none" \
               TINYCAST_BUNDLE_IDENTIFIER=com.tinycast.app \
               TINYCAST_RELEASE_REPOSITORY="$GITHUB_REPOSITORY" MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
-              build 2>&1 | tail -40
+              build
           else
-            xcodebuild -project Tinycast.xcodeproj -scheme Tinycast -configuration Debug \
+            xcodebuild -quiet -project Tinycast.xcodeproj -scheme Tinycast -configuration Debug \
               -derivedDataPath "$RUNNER_TEMP/DerivedData" \
               ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
               CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="Tinycast Self-Signed" \
               OTHER_CODE_SIGN_FLAGS="--timestamp=none" \
               TINYCAST_RELEASE_REPOSITORY="$GITHUB_REPOSITORY" MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
-              build 2>&1 | tail -40
+              build
           fi
 
       - name: Package
