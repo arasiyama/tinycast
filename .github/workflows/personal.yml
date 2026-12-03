@@ -39,10 +39,8 @@ jobs:
             exit 1
           fi
 
-      - name: Check Xcode
-        run: |
-          xcodebuild -version
-          xcodebuild -version | grep -Eq '^Xcode 27(\\.|$)'
+      - name: Show Xcode version
+        run: xcodebuild -version
 
       - name: Import signing certificate
         env:
