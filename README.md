@@ -27,7 +27,7 @@ It follows upstream where possible and keeps the setup already on this Mac.
 
 ## Install
 
-Download the latest zip from [Releases](https://github.com/konata/tinycast/releases), expand it, and
+Download the latest zip from [Releases](https://github.com/arasiyama/tinycast/releases), expand it, and
 move `Tinycast.app` to `/Applications`.
 
 Builds are self-signed. If macOS quarantines a downloaded copy, run

@@ -13,25 +13,25 @@ launcher and a still-recorded shortcut for any does nothing.
 ## Invariants
 
 - **The sweep is synchronous, and that is deliberate.** `WindowSwitchSweep.snapshot` visits apps and
-  their windows — one level, two AX reads each — where the menu walk descends a tree. A
+  their windows (one level, two AX reads each), where the menu walk descends a tree. A
   `Task.detached` here would buy a "Reading windows…" state nobody would ever see, and cost a
   revision counter to keep superseded sweeps from publishing. `WindowInventory` made the same call.
 - **A live `AXUIElement` never leaves the main actor, and never outlives the show.** The pure entry
   carries a `handle`; `WindowSwitchSession` holds the `handle → Element` table `@ObservationIgnored`
   and drops it in `reset()`, which `hidePalette` and every mode change call. So every open sweeps
-  anew — `WindowSwitchCoordinator.load()`, through `PaletteCoordinator.onScreenOpening` — and a
+  anew (`WindowSwitchCoordinator.load()`, through `PaletteCoordinator.onScreenOpening`), and a
   screen restored inside the Pop to Root window lists today's windows, not an empty snapshot.
 - **Nothing in `Model/` knows what a window is.** `WindowSwitchEntry` takes `appRank` as a number
   someone else measured, so `WindowSwitchOrder` and `WindowSwitchQuery` stay Foundation-only and the
   harness compiles the shipped sources.
-- **The order is total.** `(isMinimized, appRank, appName, handle)` — so a sweep that enumerated apps
+- **The order is total.** `(isMinimized, appRank, appName, handle)`, so a sweep that enumerated apps
   in a different order sorts identically, and minimized windows are always one run at the end rather
   than interleaved.
 - **Accessibility is gated twice**, on open and again on activate: a grant revoked while the palette
   is open must not reach `AXUIElementPerformAction`. The open gate sits in both `show()` and
   `load()`, because a restore reaches `load()` alone.
 - **Activation hides with `restoreFocus: false`.** Restoring focus reactivates the displaced app,
-  which races the raise and can land on the wrong window — the same reason a Space command does it.
+  which races the raise and can land on the wrong window (the same reason a Space command does it).
 - **`AXWindowAccess` stays the one AX window layer.** `minimize`, `unminimize` and `focus` live
   there rather than in a second AX shim, and Window Layouts brings its frontmost window forward
   through `focus`.
@@ -72,7 +72,7 @@ launcher and a still-recorded shortcut for any does nothing.
 
 The MRU order comes from the window server's own front-to-back list: one
 `CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)`, keeping
-layer 0 — the normal window band, not the menu bar, Dock or overlay panels — and recording where each
+layer 0 (the normal window band, not the menu bar, Dock or overlay panels) and recording where each
 pid first appears. Only `kCGWindowName` is permission-gated, and titles come from AX instead, so the
 call needs no Screen Recording grant.
 
@@ -80,8 +80,8 @@ The rank is therefore **per app, not per window**: mapping a `CGWindowID` onto a
 the private `_AXUIElementGetWindow`, and the app's own `kAXWindowsAttribute` order already gives the
 windows inside one app front-to-back. [Rooms](window-rooms.md#invariants) do resolve that symbol, in
 `AXWindowAccess.windowID(of:)`, because a parked window's way back must outlive its element; the
-switcher keeps its per-app rank, which needs nothing private. An app with nothing on screen — everything minimized, or every
-window on another Space — gets no rank at all and sorts after the ranked ones by name.
+switcher keeps its per-app rank, which needs nothing private. An app with nothing on screen (everything minimized, or every
+window on another Space) gets no rank at all and sorts after the ranked ones by name.
 
 The alternative was a long-lived `NSWorkspace.didActivateApplicationNotification` observer with its
 own LRU and its own lifetime. This needs neither, and it is right on the first summon after launch
@@ -89,7 +89,7 @@ rather than after the user has switched apps once.
 
 ## The sweep
 
-`WindowSwitchSweep` walks `WindowInventory.candidates()` — regular-policy, non-terminated, not us —
+`WindowSwitchSweep` walks `WindowInventory.candidates()` (regular-policy, non-terminated, not us)
 and takes every window `WindowSwitchPolicy` accepts: a standard-subrole one, or a minimized one that
 still has a minimize button. That is looser than
 `WindowInventory.eligibleFrame` in two ways that both matter here: a **minimized** window is exactly
@@ -106,7 +106,7 @@ Each element gets a 0.2 s messaging timeout, the same as the layout inventory an
 one hung app cannot stall the summon.
 
 The app icon rides on the entry as a `FileIconStamp` and its bundle URL, and the row draws it through
-`EntryIconView(source: .file(stamp:))` — so `IconCache` decodes once per app however many windows it
+`EntryIconView(source: .file(stamp:))`, so `IconCache` decodes once per app however many windows it
 contributes.
 
 ## Stepping with the shortcut
@@ -124,7 +124,7 @@ nothing.
 
 `activate` un-minimizes if it has to, raises the window inside its app, sets `AXFrontmost`, then calls
 `NSRunningApplication.activate()`. All four steps are needed and none is redundant: the raise alone
-orders the window inside an app that is not frontmost, and activating alone brings the app's *own*
+orders the window inside an app that is not frontmost, and activating alone brings the app's _own_
 front window forward rather than the chosen one. Activating is also what pulls another Space forward,
 so the switcher needs no Space handling of its own.
 
@@ -182,12 +182,12 @@ that state cannot be summoned until its exact AX element becomes available.
 
 ## The ⌘K menu
 
-| Row | Does | Palette |
-| --- | --- | --- |
-| Switch to Window (↵) | `activate`, as above | hides |
-| Minimize Window (⌃⇧M) | sets `kAXMinimized`; absent on a minimized row | stays; the row joins the minimized run |
-| Hide Application (⌃⇧H) | `NSRunningApplication.hide()`, then `kAXHidden` if refused | hides |
-| Quit Application (⌃⇧Q) | `NSRunningApplication.terminate()` | stays; the app's rows leave on exit |
+| Row                    | Does                                                       | Palette                                |
+| ---------------------- | ---------------------------------------------------------- | -------------------------------------- |
+| Switch to Window (↵)   | `activate`, as above                                       | hides                                  |
+| Minimize Window (⌃⇧M)  | sets `kAXMinimized`; absent on a minimized row             | stays; the row joins the minimized run |
+| Hide Application (⌃⇧H) | `NSRunningApplication.hide()`, then `kAXHidden` if refused | hides                                  |
+| Quit Application (⌃⇧Q) | `NSRunningApplication.terminate()`                         | stays; the app's rows leave on exit    |
 
 - **Minimize marks the row instead of sweeping again.** `kAXMinimized` can still read false while
   the Dock animation runs, so a fresh sweep could leave the row where it was. A full-screen window cannot
@@ -224,7 +224,7 @@ that state cannot be summoned until its exact AX element becomes available.
   command through `FeatureCommandRow`, so a command added to `ownedCommands` later still appears
   under `Commands` without a second edit. A list of excluded apps in a box of its own read as
   belonging to the pane rather than to one command, which is what this section exists to fix;
-  `DisabledApplicationsList` is the shared half — the rows and the picker — that Settings ›
+  `DisabledApplicationsList` is the shared half (the rows and the picker) that Settings ›
   Clipboard still wraps in a `DisabledApplicationsSection` of its own.
 - Both settings ride in backups. Neither grants a permission class of its own — Accessibility is
   already required for paste — which is the call `windowManagementEnabled` made, and the opposite of
@@ -235,7 +235,7 @@ that state cannot be summoned until its exact AX element becomes available.
 
 ## Testing
 
-`Tests/window-switch-test.swift` covers the pure half: the handle-derived id, the untitled-window
+`Tests/WindowSwitchTests.swift` covers the pure half: the handle-derived id, the untitled-window
 fallback, the name/owner split in the search fields, the MRU order and its totality under a shuffled
 sweep, the minimized run at the end, which windows the sweep offers, ranking, and the 200-row cap
 under both an empty and a matching query. It also covers the Summon location label, cross-display
@@ -243,9 +243,9 @@ Space grouping, a current Space window with a stronger text match, multiple Spac
 the cap after grouping.
 
 `WindowZOrder` and `WindowSwitchSweep` are not compiled into the harness and have no automated
-coverage — the AX and `CGWindowList` paths need manual verification, particularly:
+coverage; the AX and `CGWindowList` paths need manual verification, particularly:
 
-1. A minimized window is listed last and ↵ un-minimizes it rather than doing nothing — for Finder
+1. A minimized window is listed last and ↵ un-minimizes it rather than doing nothing, for Finder
    and Transmission too, whose minimized windows read `AXDialog`.
 2. A window on another Space is listed, and ↵ pulls that Space forward.
 3. An app with several windows lists them in its own front-to-back order, under one app rank.

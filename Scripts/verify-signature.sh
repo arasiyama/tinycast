@@ -1,10 +1,16 @@
 #!/bin/bash
-# Assert a built app will notarize and can still prompt. Usage: verify-signature.sh <path-to-.app>
+# Verify an upstream distribution or the fork's self-signed Personal build.
 set -uo pipefail
 
 APP="${1:?usage: verify-signature.sh <path-to-.app>}"
 NAME="$(basename "$APP" .app)"
 STATUS=0
+PERSONAL=false
+case "${2:-}" in
+    --personal) PERSONAL=true ;;
+    "") ;;
+    *) exit 2 ;;
+esac
 
 # The hardened-runtime entitlement each usage string needs before tccd will show its prompt.
 RESOURCE_ENTITLEMENTS=(
@@ -29,11 +35,21 @@ trap 'rm -f "$ENTITLEMENTS"' EXIT
 codesign -d --entitlements - --xml "$APP" > "$ENTITLEMENTS" 2>/dev/null
 
 # The helper is signed by its own embed phase, which is where the runtime flag goes missing.
-HELPER="$APP/Contents/Helpers/Tinycast Dictation.app"
-for BIN in "$APP/Contents/MacOS/$NAME" "$APP/Contents/Helpers/ClipboardTextHelper" "$HELPER/Contents/MacOS/Tinycast Dictation"; do
+HELPER_NAME="Tinycast Dictation"
+if $PERSONAL && [ "$NAME" = "Tinycast Dev" ]; then HELPER_NAME="Tinycast Dev Dictation"; fi
+HELPER="$APP/Contents/Helpers/$HELPER_NAME.app"
+for BIN in "$APP/Contents/MacOS/$NAME" "$APP/Contents/Helpers/ClipboardTextHelper" "$APP/Contents/Helpers/FileIndexHelper" "$HELPER/Contents/MacOS/$HELPER_NAME"; do
     INFO="$(codesign -dv --verbose=2 "$BIN" 2>&1)"
-    [[ "$INFO" =~ flags=0x[0-9a-f]+\([^\)]*runtime ]] ||
-        fail "${BIN##*/}: hardened runtime not enabled"
+    if ! $PERSONAL || [ "$NAME" != "Tinycast Dev" ]; then
+        [[ "$INFO" =~ flags=0x[0-9a-f]+\([^\)]*runtime ]] ||
+            fail "${BIN##*/}: hardened runtime not enabled"
+    fi
+    if $PERSONAL; then
+        grep -Fxq 'Authority=Tinycast Self-Signed' <<< "$INFO" || fail "${BIN##*/}: incorrect personal signing identity"
+    else
+        [[ "$INFO" == *$'\nAuthority=Developer ID Application: '* && "$INFO" == *$'\nTimestamp='* ]] ||
+            fail "${BIN##*/}: not signed with a timestamped Developer ID"
+    fi
 done
 
 APP_ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Contents/Info.plist")"
@@ -46,8 +62,10 @@ grep -Fxq "Identifier=$HELPER_ID" <<< "$HELPER_SIGNATURE" ||
 codesign --verify --deep --strict "$APP" || fail "$NAME.app: the seal does not verify"
 
 # Xcode injects it for Debug only; notarization refuses any build still carrying it.
-/usr/libexec/PlistBuddy -c "Print :com.apple.security.get-task-allow" "$ENTITLEMENTS" &>/dev/null &&
-    fail "$NAME.app: get-task-allow is present"
+if ! $PERSONAL || [ "$NAME" != "Tinycast Dev" ]; then
+    /usr/libexec/PlistBuddy -c "Print :com.apple.security.get-task-allow" "$ENTITLEMENTS" &>/dev/null &&
+        fail "$NAME.app: get-task-allow is present"
+fi
 
 # A missing one is silent at runtime: the request resolves as denied in milliseconds, never asked.
 for PAIR in "${RESOURCE_ENTITLEMENTS[@]}"; do
@@ -57,7 +75,20 @@ for PAIR in "${RESOURCE_ENTITLEMENTS[@]}"; do
         fail "$NAME.app: $USAGE is declared but $ENTITLEMENT is not"
 done
 
+# iCloud Sync: AMFI refuses these entitlements without the profile, and a wrong one syncs nowhere.
+if $PERSONAL; then
+    exit "$STATUS"
+fi
+[ -f "$APP/Contents/embedded.provisionprofile" ] || fail "$NAME.app: no embedded provisioning profile"
+entitlement() { /usr/libexec/PlistBuddy -c "Print :$1" "$ENTITLEMENTS" 2>/dev/null; }
+[ "$(entitlement com.apple.developer.icloud-container-identifiers:0)" = "iCloud.$APP_ID" ] ||
+    fail "$NAME.app: its iCloud container is not iCloud.$APP_ID"
+[ "$(entitlement com.apple.developer.icloud-container-environment)" = Production ] ||
+    fail "$NAME.app: iCloud is not set to Production"
+[ "$(entitlement com.apple.developer.aps-environment)" = production ] ||
+    fail "$NAME.app: push is not set to production"
+
 if [ "$STATUS" -eq 0 ]; then
-    echo "✓ $NAME.app is notarizable and its prompts are entitled"
+    echo "✓ $NAME.app is notarizable, its prompts are entitled and it can reach iCloud"
 fi
 exit "$STATUS"

@@ -11,7 +11,7 @@ on:
         default: stable
 
 env:
-  VERSION: 0.12.3-konata.3
+  VERSION: 0.17.0-konata.4
 
 concurrency:
   group: personal-${{ inputs.channel }}
@@ -59,6 +59,8 @@ jobs:
           security set-keychain-settings -lut 21600 "$KEYCHAIN"
           security unlock-keychain -p "$KPW" "$KEYCHAIN"
           security import "$RUNNER_TEMP/cert.p12" -k "$KEYCHAIN" -P "${P12_PASSWORD}" -A -T /usr/bin/codesign
+          security find-certificate -p -c "Tinycast Self-Signed" "$KEYCHAIN" > "$RUNNER_TEMP/signer.pem"
+          sudo security add-trusted-cert -d -r trustRoot -p codeSign -k /Library/Keychains/System.keychain "$RUNNER_TEMP/signer.pem"
           security set-key-partition-list -S apple-tool:,apple: -s -k "$KPW" "$KEYCHAIN" >/dev/null
           security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | sed 's/"//g')
           rm -f "$RUNNER_TEMP/cert.p12"
@@ -74,8 +76,8 @@ jobs:
               ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
               CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="Tinycast Self-Signed" \
               OTHER_CODE_SIGN_FLAGS="--timestamp=none" \
-              PRODUCT_NAME=Tinycast TINYCAST_BUNDLE_IDENTIFIER=com.tinycast.app \
-              MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+              TINYCAST_BUNDLE_IDENTIFIER=com.tinycast.app \
+              TINYCAST_RELEASE_REPOSITORY="$GITHUB_REPOSITORY" MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
               build 2>&1 | tail -40
           else
             xcodebuild -project Tinycast.xcodeproj -scheme Tinycast -configuration Debug \
@@ -83,7 +85,7 @@ jobs:
               ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
               CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="Tinycast Self-Signed" \
               OTHER_CODE_SIGN_FLAGS="--timestamp=none" \
-              MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+              TINYCAST_RELEASE_REPOSITORY="$GITHUB_REPOSITORY" MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
               build 2>&1 | tail -40
           fi
 
@@ -94,10 +96,10 @@ jobs:
           if [ "$CHANNEL" = "stable" ]; then
             APP="$RUNNER_TEMP/DerivedData/Build/Products/Release/Tinycast.app"
           else
-            APP="$(ls -d "$RUNNER_TEMP/DerivedData/Build/Products/Debug/"*.app | head -1)"
+            APP="$RUNNER_TEMP/DerivedData/Build/Products/Debug/Tinycast Dev.app"
           fi
           echo "APP=$(basename "$APP")"
-          ./Scripts/verify-signature.sh "$APP"
+          ./Scripts/verify-signature.sh "$APP" --personal
           mkdir -p dist
           ditto -c -k --keepParent --sequesterRsrc "$APP" "dist/Tinycast-${VERSION}.zip"
 
